@@ -1,7 +1,10 @@
-// End-to-end demo on studionet: client=agent wallet, freelancer=contributor wallet.
+// End-to-end demo on studionet: client=agent wallet, freelancer=ephemeral
+// funded wallet (/tmp/milestone-freelancer.json, created + funded if absent).
+// Regression target (steward rejection 2026-12-30): validators must reach
+// the EXACT same payout bucket; explanations may differ, bucket may not.
 const fs = require('fs');
-const { createClient, createAccount, chains } = require('../../node_modules/genlayer-js');
-const CONTRACT = process.env.CONTRACT || '0x41Ab8aC6eB20d6E8AbcF74B78B83Bc3410279455';
+const { createClient, createAccount, generatePrivateKey, chains } = require('../../node_modules/genlayer-js');
+const CONTRACT = process.env.CONTRACT || '0xCc5Cd39075aF7cbAa1b93FFc2A67fbA4aBA0cD6a';
 
 async function write(client, functionName, args, value = 0n) {
   const est = await client.estimateTransactionFeesForWrite({ address: CONTRACT, functionName, args, value });
@@ -18,11 +21,23 @@ async function write(client, functionName, args, value = 0n) {
 
 (async () => {
   const clientAcct = createAccount(JSON.parse(fs.readFileSync('/home/hatch/workspace/genlayer/agent-wallet.json', 'utf8')).privateKey);
-  const freelancerAcct = createAccount(JSON.parse(fs.readFileSync('/home/hatch/workspace/genlayer/builder-milestone-escrow/demo-wallet.json', 'utf8')).privateKey);
+  if (!fs.existsSync('/tmp/milestone-freelancer.json')) {
+    fs.writeFileSync('/tmp/milestone-freelancer.json', JSON.stringify({ privateKey: generatePrivateKey() }), { mode: 0o600 });
+  }
+  const freelancerAcct = createAccount(JSON.parse(fs.readFileSync('/tmp/milestone-freelancer.json', 'utf8')).privateKey);
   const client = createClient({ chain: chains.studionet, account: clientAcct });
   const freelancer = createClient({ chain: chains.studionet, account: freelancerAcct });
+  console.log('CONTRACT', CONTRACT);
   console.log('CLIENT', clientAcct.address, 'FREELANCER', freelancerAcct.address);
-  console.log('FREELANCER_BALANCE_BEFORE', (await freelancer.getBalance({ address: freelancerAcct.address })).toString());
+  console.log('COUNT_BEFORE', (await client.readContract({ address: CONTRACT, functionName: 'get_count', args: [] })).toString());
+  let freelancerBal = await freelancer.getBalance({ address: freelancerAcct.address });
+  if (freelancerBal < 1000000000000000000n) {
+    console.log('FUNDING_FREELANCER via client transfer');
+    const fundReceipt = await client.transfer({ to: freelancerAcct.address, value: 5000000000000000000n });
+    console.log('FUND_TX', fundReceipt.transactionHash || fundReceipt);
+    freelancerBal = await freelancer.getBalance({ address: freelancerAcct.address });
+  }
+  console.log('FREELANCER_BALANCE_BEFORE', freelancerBal.toString());
   const id = Number(await client.readContract({ address: CONTRACT, functionName: 'get_count', args: [] }));
   await write(client, 'create_milestone', [
     freelancerAcct.address,

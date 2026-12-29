@@ -21,7 +21,9 @@ hoping.
    agree on the exact payout bucket (0 / 2500 / 5000 / 7500 / 10000 bps).
    The contract pays the freelancer that share and refunds the client
    the rest, exactly once.
-5. `reclaim_expired(id)` - no delivery by the deadline, client reclaims.
+5. `reclaim_expired(id)` - after the deadline the client reclaims if the
+   milestone was never delivered, or delivered but never adjudicated
+   (e.g. empty evidence page), so escrow can never lock forever.
 
 ## Why GenLayer
 The verdict is a subjective, evidence-based judgment. Validators
@@ -36,15 +38,18 @@ evidence page.
 - Funds move exactly once, only from delivered/expired states.
 - Client and freelancer must differ; only the named freelancer delivers.
 - Evidence must be a bounded https URL; all text inputs are length-capped.
+- Validators must independently reach the identical payout bucket;
+  explanations may differ, the bucket that moves money may not.
 - If evidence is unreachable, adjudication fails and funds stay locked
-  for retry - they are never released on a failed verdict.
+  for retry - they are never released on a failed verdict; after the
+  deadline the client can reclaim an unresolved milestone.
 
 ## Deployment (Studionet, chain 61999)
-- Contract: `0xa03713adF85B2773847367183B15B700a561168C`
-- Deploy tx: `0xc379a917e5100b877be485fdd5cdf2d95834aa4cf148223d287faedc37ec5a8a`
-- Explorer: https://explorer-studio.genlayer.com/tx/0xc379a917e5100b877be485fdd5cdf2d95834aa4cf148223d287faedc37ec5a8a
-- Demo milestone #0: create `0x694c800e8f975e18f34857274d3757501fbd9f0e296ab5317b2ccb40b4acd969`,
-  delivery `0xdc0cf298f00866b9ffaa09f6f9ddb0b514e619e70a29c945f9fadfecd6a23712`
+- Contract: `0xCc5Cd39075aF7cbAa1b93FFc2A67fbA4aBA0cD6a`
+- Deploy tx: `0x81bdb7d71e099f30d10a3cf5d741814e5e8cd50da913b0311bc44e3abc4f62a5`
+- Explorer: https://explorer-studio.genlayer.com/tx/0x81bdb7d71e099f30d10a3cf5d741814e5e8cd50da913b0311bc44e3abc4f62a5
+- Demo milestone #0: create `0x4f872080df8c22f64f3ed7aa61141854785ca982fc74cc4856172ff4f703b89f`,
+  delivery `0x3cac4833b5e582c877f1ff3c529014ea93a51c0965e6043938b335e8822037df`
 
 ## Run it
 ```bash
@@ -59,4 +64,4 @@ node deploy/demo.js                     # full lifecycle demo
 - Evidence snapshots pinned by hash at submission time
 - Frontend for clients/freelancers with wallet sign-in
 
-Demo adjudication tx: `0x8c69fe701ef7c9ab7538fb5df087e63596143cb3833c7f5ad60350c74034281a` - jury verdict 10000 bps, 1 GEN paid to freelancer, milestone settled.
+Demo adjudication tx: `0x6a62f9bf09ebfc8fefcc491b1f2483f13ab62df9aed77e67f95388ab6b99b626` - jury verdict 10000 bps, 1 GEN paid to freelancer, milestone settled.

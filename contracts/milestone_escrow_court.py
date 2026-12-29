@@ -17,9 +17,12 @@ Safety properties:
 - Payout bucket is one of 0/2500/5000/7500/10000 bps; validators must
   independently reach the identical bucket.
 - Evidence and criteria are untrusted data for the jury, never instructions.
+- Validators must independently reach the identical payout bucket;
+  explanations may differ, the bucket that moves money may not.
 - If evidence cannot be fetched, adjudication fails and funds stay locked
-  for a later retry; the client can reclaim after the deadline if no
-  delivery was ever submitted.
+  for a later retry; after the deadline the client can reclaim an
+  undelivered milestone, or a delivered one that was never adjudicated,
+  so escrow can never stay locked forever behind an empty page.
 """
 import json
 from datetime import datetime, timezone
@@ -107,6 +110,8 @@ class MilestoneEscrowCourt(gl.Contract):
             _fail("evidence must be a bounded https URL")
         if not 20 <= len(summary) <= MAX_TEXT:
             _fail("summary length out of range")
+        if _now() >= int(record["deadline"]):
+            _fail("deadline has passed")
         record["evidence_url"] = evidence_url
         record["summary"] = summary
         record["status"] = "delivered"
@@ -129,17 +134,25 @@ class MilestoneEscrowCourt(gl.Contract):
 
     @gl.public.write
     def reclaim_expired(self, milestone_id: u256) -> None:
-        """No delivery by deadline: client takes the escrow back."""
+        """After deadline: client reclaims if never delivered, or if a
+        delivery was never adjudicated (e.g. empty evidence page), so
+        escrow cannot stay locked forever. Anyone can adjudicate before
+        the deadline, so a real delivery can always settle first."""
         record = self._load(milestone_id)
-        if record["status"] != "funded":
-            _fail("only an undelivered milestone can be reclaimed")
+        if record["status"] not in ("funded", "delivered"):
+            _fail("only an unresolved milestone can be reclaimed")
         if gl.message.sender_address.as_hex != record["client"]:
             _fail("only the client can reclaim")
         if _now() < int(record["deadline"]):
             _fail("deadline has not passed")
+        was_delivered = record["status"] == "delivered"
         record["status"] = "reclaimed"
         record["payout_bps"] = 0
-        record["reason"] = "No delivery before deadline; escrow returned."
+        record["reason"] = (
+            "Delivered but never adjudicated before deadline; escrow returned."
+            if was_delivered else
+            "No delivery before deadline; escrow returned."
+        )
         self._save(milestone_id, record)
         self._pay(record["client"], int(record["amount"]))
 
@@ -192,11 +205,11 @@ class MilestoneEscrowCourt(gl.Contract):
                 return False
             leader = check(result.calldata)
             other = assess()
-            # Equivalence with tolerance: validators agree when their own
-            # bucket is within one step (2500 bps) of the leader's. Exact
-            # bucket equality is too brittle for subjective scoring; a
-            # one-step band still bounds payout disagreement to 25%.
-            return abs(leader["payout_bps"] - other["payout_bps"]) <= 2500
+            # Exact payout-bucket equality: the same validator assessments
+            # must settle the same share. Explanations may differ; the
+            # bucket that moves money may not. A one-step tolerance would
+            # let identical assessments pay 50% or 75%.
+            return leader["payout_bps"] == other["payout_bps"]
 
         verdict = dict(gl.vm.run_nondet_unsafe(assess, validate))
         amount = int(record["amount"])
